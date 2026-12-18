@@ -1,0 +1,50 @@
+在桌面新建wenzhang
+
+# 0. 先在桌面建个备份目录，防止改坏
+$bakDir = "C:\Users\Administrator\Desktop\wenzhang_bak"
+New-Item -ItemType Directory -Force -Path $bakDir | Out-Null
+Copy-Item -Path ".\*.txt" -Destination $bakDir -Force
+
+# 1. 处理当前 wenzhang 目录下的单行 .txt（拆标题、拆 ## 副标题、按句号分段）
+Get-ChildItem .\*.txt | ForEach-Object {
+    $rawLines = Get-Content $_.FullName -Encoding UTF8
+    if ($rawLines.Count -gt 1) {
+        Write-Host "跳过（已有 $($rawLines.Count) 行）: $($_.Name)" -ForegroundColor Yellow
+        return
+    }
+
+    $raw = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8).Trim()
+
+    # 用文件名做干净标题（去掉末尾 __数字 编号）
+    $title = ($_.BaseName -replace '__\d+$', '').Trim()
+
+    # 如果正文开头粘着标题，拆掉重复前缀
+    if ($raw.StartsWith($title)) {
+        $body = $raw.Substring($title.Length).Trim()
+    } else {
+        $body = $raw
+    }
+
+    # 在 ## 前后补空行，把副标题独立出来
+    $body = $body -replace '\s*##\s*', "`n`n## "
+
+    # 按常见句尾断句，每 3 句合并为一段
+    $lines = $body -split "`n" | ForEach-Object {
+        $line = $_.Trim()
+        if ($line.StartsWith("## ")) {
+            $line
+        } elseif ($line.Length -gt 0) {
+            $sentences = [regex]::Split($line, '(?<=다\.|요\.|까\?|!\s)') | Where-Object { $_.Trim().Length -gt 0 }
+            $paras = @()
+            for ($i = 0; $i -lt $sentences.Count; $i += 3) {
+                $end = [Math]::Min($i + 2, $sentences.Count - 1)
+                $paras += ($sentences[$i..$end] -join ' ').Trim()
+            }
+            $paras -join "`n`n"
+        }
+    } | Where-Object { $_ -and $_.Trim().Length -gt 0 }
+
+    $finalContent = $title + "`n`n" + ($lines -join "`n`n")
+    [System.IO.File]::WriteAllText($_.FullName, $finalContent, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "已修复: $($_.Name)  -->  $($lines.Count) 段" -ForegroundColor Green
+}
