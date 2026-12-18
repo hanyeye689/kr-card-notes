@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://hanyeye689.github.io/kr-card-notes/sitemap.xml
