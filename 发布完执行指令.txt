@@ -1,0 +1,48 @@
+Set-Location "G:\韩国\韩国git站点\pjqczy.com、git"
+
+# 1. 仅格式化尚未生成过对应 HTML 的新 .txt（跳过已有多行或已建过的旧文）
+$existingSlugs = @{}
+if (Test-Path ".\dist\articles") {
+    Get-ChildItem .\dist\articles\*.html | ForEach-Object { $existingSlugs[$_.BaseName] = $true }
+}
+
+Get-ChildItem .\posts\*.txt | ForEach-Object {
+    $rawLines = Get-Content $_.FullName -Encoding UTF8
+    if ($rawLines.Count -gt 1) { return }
+
+    # 粗略判断是否已有同名/同前缀产出，避免误伤旧文
+    $safeName = ($_.BaseName -replace '[^\w\-가-힣]+', '_').Trim('_')
+    if ($existingSlugs.ContainsKey($safeName)) { return }
+
+    $raw = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8).Trim()
+    $title = ($_.BaseName -replace '__\d+$', '').Trim()
+    $body = if ($raw.StartsWith($title)) { $raw.Substring($title.Length).Trim() } else { $raw }
+    $body = $body -replace '\s*##\s*', "`n`n## "
+
+    $lines = $body -split "`n" | ForEach-Object {
+        $line = $_.Trim()
+        if ($line.StartsWith("## ")) {
+            $line
+        } elseif ($line.Length -gt 0) {
+            $sentences = [regex]::Split($line, '(?<=다\.|요\.|까\?|!\s)') | Where-Object { $_.Trim().Length -gt 0 }
+            $paras = for ($i = 0; $i -lt $sentences.Count; $i += 3) {
+                $end = [Math]::Min($i + 2, $sentences.Count - 1)
+                ($sentences[$i..$end] -join ' ').Trim()
+            }
+            $paras -join "`n`n"
+        }
+    } | Where-Object { $_ -and $_.Trim().Length -gt 0 }
+
+    $finalContent = $title + "`n`n" + ($lines -join "`n`n")
+    [System.IO.File]::WriteAllText($_.FullName, $finalContent, [System.Text.UTF8Encoding]::new($false))
+}
+
+# 2. 只清分类缓存并重跑构建（保留原有文章锁定思路需配合 dates.json）
+Remove-Item -Path ".\dist\categories" -Recurse -Force -ErrorAction SilentlyContinue
+python build.py
+
+# 3. 推送本次新增变更（没改动的旧图/旧文不会产生新改动）
+git add posts dist/index.html dist/articles dist/category dist/categories sitemap.xml 2>$null
+git add -A
+git commit -m "incremental update: add new posts"
+git push
